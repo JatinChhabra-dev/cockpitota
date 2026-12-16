@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import time
 import logging
@@ -74,6 +75,10 @@ def _emulator_path() -> str:
 
 
 def _adb_path() -> str:
+    if os.name != "nt":
+        found = shutil.which("adb")
+        if found:
+            return found
     root = _get_sdk_root()
     return os.path.join(root, "platform-tools", "adb.exe" if os.name == "nt" else "adb")
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=CORA Unified FastAPI Backend (M1-M7)
+After=network.target docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cora/cockpit-ota
+EnvironmentFile=/opt/cora/cockpit-ota/.env
+ExecStart=/opt/cora/cockpit-ota/.venv/bin/python -m uvicorn fleet.manager:app --host 127.0.0.1 --port 8001
+Restart=always
+RestartSec=3
+User=ubuntu
+
+[Install]
+WantedBy=multi-user.target

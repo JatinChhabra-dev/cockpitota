@@ -28,7 +28,14 @@ from fleet.models import (
     InstanceListResponse,
     VariantConfig,
 )
-import fleet.avd_backend as avd
+from ai.adapter import _load_dotenv
+
+_load_dotenv()
+FLEET_BACKEND = os.environ.get("FLEET_BACKEND", "avd").lower().strip()
+if FLEET_BACKEND == "cuttlefish":
+    import fleet.cuttlefish_backend as avd
+else:
+    import fleet.avd_backend as avd
 from fleet.stream import get_stream_url, start_stream, stop_stream, capture_screenshot
 from signals.router import router as scenarios_router
 from apps.companion.router import router as companion_cloud_router
@@ -83,8 +90,7 @@ def _get_injector(serial: str):
             if root_dir not in sys.path:
                 sys.path.insert(0, root_dir)
             from signals.injector import VhalInjector
-            sdk_root = avd._get_sdk_root()
-            adb_path = os.path.join(sdk_root, "platform-tools", "adb.exe" if os.name == "nt" else "adb")
+            adb_path = avd._adb_path()
             inj = VhalInjector(adb_path=adb_path, serial=serial)
             _injectors[serial] = inj
         return inj
@@ -189,7 +195,12 @@ def _boot_instance(inst: FleetInstance, variant: VariantConfig):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "fleet-manager", "timestamp": datetime.utcnow().isoformat()}
+    return {
+        "status": "ok",
+        "service": "fleet-manager",
+        "fleet_backend": FLEET_BACKEND,
+        "timestamp": datetime.utcnow().isoformat(),
+    }
 
 
 @app.get("/v1/fleet/variants")

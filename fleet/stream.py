@@ -32,9 +32,14 @@ def get_stream_url(instance_id: str, serial: str, adb_port: int) -> Optional[str
     """
     Returns the stream URL/descriptor for a live cockpit instance.
 
-    Local phase: scrcpy launched as sidecar — returns a local display identifier.
-    Cloud phase: returns WebRTC URL from Cuttlefish stream proxy.
+    Local phase (AVD): scrcpy launched as sidecar — returns a local display identifier.
+    Cloud phase (Cuttlefish): returns native Cuttlefish WebRTC client URL.
     """
+    if os.environ.get("FLEET_BACKEND", "avd").lower().strip() == "cuttlefish":
+        inst_num = max(1, adb_port - 6519)
+        host = os.environ.get("WEBRTC_PUBLIC_HOST", "localhost")
+        return f"https://{host}:8443/devices/cvd-{inst_num}/files/client.html"
+
     if _is_scrcpy_available():
         return f"scrcpy://local/{serial}?title={instance_id}"
     else:
@@ -44,10 +49,11 @@ def get_stream_url(instance_id: str, serial: str, adb_port: int) -> Optional[str
 
 def start_stream(serial: str, instance_id: str, window_title: Optional[str] = None) -> Optional[subprocess.Popen]:
     """
-    Launches a scrcpy window for the given emulator serial.
-    Returns the Popen process so the fleet manager can track and kill it.
-    Non-blocking: runs in background.
+    Launches a scrcpy window for local AVD instances.
+    In cloud Cuttlefish mode, Cuttlefish hosts WebRTC natively so no sidecar process is needed.
     """
+    if os.environ.get("FLEET_BACKEND", "avd").lower().strip() == "cuttlefish":
+        return None
     if not _is_scrcpy_available():
         logger.warning("scrcpy not found — skipping stream window for %s. Install via: winget install Genymobile.scrcpy", serial)
         return None
