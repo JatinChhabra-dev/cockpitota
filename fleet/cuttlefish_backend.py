@@ -159,6 +159,10 @@ def launch_avd(
     _apply_locale(serial, locale)
     if feature_flags:
         _apply_feature_flags(serial, feature_flags)
+    # Stop native Cuttlefish rainbow EVS daemon immediately after boot
+    for native_svc in ("evs_app", "evsmanagerd"):
+        _run_adb(["shell", "stop", native_svc], serial=serial)
+    _run_adb(["shell", "pkill", "-f", "evs_app"], serial=serial)
 
     boot_secs = round(time.time() - t0, 1)
     logger.info("Cuttlefish %s ONLINE in %.1fs (serial=%s)", avd_name, boot_secs, serial)
