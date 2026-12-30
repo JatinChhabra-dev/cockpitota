@@ -38,7 +38,8 @@ def get_stream_url(instance_id: str, serial: str, adb_port: int) -> Optional[str
     if os.environ.get("FLEET_BACKEND", "avd").lower().strip() == "cuttlefish":
         inst_num = max(1, adb_port - 6519)
         host = os.environ.get("WEBRTC_PUBLIC_HOST", "localhost")
-        return f"https://{host}:8443/devices/cvd-{inst_num}/files/client.html"
+        webrtc_port = 8442 + inst_num
+        return f"https://{host}:{webrtc_port}/devices/cvd-{inst_num}/files/client.html"
 
     if _is_scrcpy_available():
         return f"scrcpy://local/{serial}?title={instance_id}"

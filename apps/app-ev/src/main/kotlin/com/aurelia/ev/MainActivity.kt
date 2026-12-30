@@ -130,6 +130,13 @@ class MainActivity : Activity() {
     }
 
     private fun isPortraitLayout(): Boolean {
+        try {
+            val realSize = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealSize(realSize)
+            if (realSize.y > realSize.x) return true
+        } catch (_: Exception) {
+        }
         val dm = resources.displayMetrics
         return dm.heightPixels > dm.widthPixels
     }

@@ -107,31 +107,50 @@ def launch_avd(
     h = int((display or {}).get("height", 1080))
     dpi = int((display or {}).get("density", 160))
 
-    cvd_bin = os.path.join(CVD_HOME, "bin", "launch_cvd")
-    if not os.path.isfile(cvd_bin):
+    cvd_cli = shutil.which("cvd") or "/usr/bin/cvd"
+    if not os.path.isfile(cvd_cli):
         raise FileNotFoundError(
-            f"Cuttlefish launch_cvd not found at {cvd_bin}. "
-            "Verify CUTTLEFISH_HOME and AOSP AAOS Cuttlefish host package installation."
+            f"Cuttlefish cvd CLI not found at {cvd_cli}. "
+            "Verify cuttlefish-user package installation."
         )
 
-    inst_home = os.path.join(CVD_HOME, "instances", f"cvd-{inst_num}")
+    # Each independent Cuttlefish group requires its own HOME dir + --group_name,
+    # while sharing --host_path and --product_path from CVD_HOME.
+    group_name = f"cora_{inst_num}"
+    inst_home = os.path.join(CVD_HOME, "homes", f"cvd-{inst_num}")
     os.makedirs(inst_home, exist_ok=True)
     env = {**os.environ, "HOME": inst_home, "CUTTLEFISH_INSTANCE": str(inst_num)}
 
+    # Clean any stale group registration for this slot before creating
+    subprocess.run(
+        [cvd_cli, "rm", f"--group_name={group_name}"],
+        cwd=CVD_HOME,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
     cmd = [
-        cvd_bin,
+        cvd_cli,
+        "create",
+        f"--group_name={group_name}",
+        f"--host_path={CVD_HOME}",
+        f"--product_path={CVD_HOME}",
         f"--base_instance_num={inst_num}",
         "--daemon",
+        "--enable_sandbox=false",
+        "--gpu_mode=guest_swiftshader",
         f"--display0=width={w},height={h},dpi={dpi}",
         "--start_webrtc=true",
         f"--webrtc_device_id=cvd-{inst_num}",
         "--report_anonymous_usage_stats=n",
     ]
-    logger.info("Launching Cuttlefish %s (inst=%d, %dx%d@%d, serial=%s)...", avd_name, inst_num, w, h, dpi, serial)
+    logger.info("Launching Cuttlefish %s (group=%s, inst=%d, %dx%d@%d, serial=%s)...", avd_name, group_name, inst_num, w, h, dpi, serial)
     res = subprocess.run(cmd, cwd=CVD_HOME, env=env, capture_output=True, text=True)
     if res.returncode != 0:
         _allocated_nums.discard(inst_num)
-        raise RuntimeError(f"launch_cvd failed (rc={res.returncode}): {res.stderr.strip() or res.stdout.strip()}")
+        raise RuntimeError(f"cvd create failed (rc={res.returncode}): {res.stderr.strip() or res.stdout.strip()}")
 
     if not _wait_for_boot(serial, timeout=240):
         stop_avd(serial, inst_num)
@@ -147,21 +166,29 @@ def launch_avd(
 
 
 def stop_avd(serial: str, pid: Optional[int] = None):
-    """Stops the Cuttlefish instance cleanly via stop_cvd and releases its slot."""
+    """Stops and removes the Cuttlefish group cleanly via `cvd rm` and releases its slot."""
     try:
         inst_num = pid if (pid and pid > 0) else (int(serial.split(":")[-1]) - 6519)
     except Exception:
         inst_num = 1
 
-    stop_bin = os.path.join(CVD_HOME, "bin", "stop_cvd")
-    inst_home = os.path.join(CVD_HOME, "instances", f"cvd-{inst_num}")
+    group_name = f"cora_{inst_num}"
+    cvd_cli = shutil.which("cvd") or "/usr/bin/cvd"
+    inst_home = os.path.join(CVD_HOME, "homes", f"cvd-{inst_num}")
     env = {**os.environ, "HOME": inst_home, "CUTTLEFISH_INSTANCE": str(inst_num)}
 
-    if os.path.isfile(stop_bin):
-        subprocess.run([stop_bin], cwd=CVD_HOME, env=env, capture_output=True, text=True, check=False)
+    if os.path.isfile(cvd_cli):
+        subprocess.run(
+            [cvd_cli, "rm", f"--group_name={group_name}"],
+            cwd=CVD_HOME,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     _run_adb(["disconnect", serial])
     _allocated_nums.discard(inst_num)
-    logger.info("Stopped Cuttlefish instance %s (slot=%d)", serial, inst_num)
+    logger.info("Stopped Cuttlefish group %s (%s)", group_name, serial)
 
 
 def is_device_alive(serial: str) -> bool:
@@ -193,6 +220,20 @@ def ensure_demo_apps(serial: str, build_tag: str = "v1.0") -> dict[str, str]:
     ev_apk_name, expected_ev_ver = build_map.get(build_tag, ("aurelia-ev-v1.0.apk", "1.0.0"))
     dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "apps", "dist"))
     status_info: dict[str, str] = {}
+
+    # Disable Cuttlefish's built-in sample rainbow EVS/RearView apps for all users (incl. AAOS User 10)
+    _run_adb(["root"], serial=serial)
+    time.sleep(0.5)
+    _run_adb(["connect", serial])
+    for sample_pkg in (
+        "com.google.android.car.samplerearviewservice",
+        "com.google.android.car.evs",
+        "com.google.android.car.evs.multi",
+    ):
+        _run_adb(["shell", "pm", "disable", sample_pkg], serial=serial)
+        _run_adb(["shell", "pm", "disable-user", "--user", "0", sample_pkg], serial=serial)
+        _run_adb(["shell", "pm", "disable-user", "--user", "10", sample_pkg], serial=serial)
+        _run_adb(["shell", "am", "force-stop", sample_pkg], serial=serial)
 
     rv_apk = os.path.join(dist_dir, "aurelia-rearview-v1.0.apk")
     rv_ver = _get_installed_version(serial, "com.aurelia.rearview")

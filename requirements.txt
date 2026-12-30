@@ -10,4 +10,3 @@ pytest>=8.1.1
 Pillow>=10.2.0
 anthropic>=0.21.0
 google-generativeai>=0.4.1
-webrtc-streamer-client>=0.1.0; platform_system!="Windows"

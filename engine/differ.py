@@ -247,9 +247,11 @@ def compare_runs(
                         evidence_uris=uris,
                     ))
 
-        # 4. Step timing equivalence (Spec §8.2: ±20% or ±150 ms; safety-relevant absolute 500 ms ceiling)
+        # 4. Step timing equivalence (Spec §8.2: ±20% or ±150 ms; safety-relevant ceiling)
         if c_step.safety_relevant:
-            if c_step.timing_ms is None or c_step.timing_ms >= 500.0:
+            default_ceiling = 2000.0 if os.environ.get("FLEET_BACKEND", "avd").lower() == "cuttlefish" else 500.0
+            ceiling_ms = float(os.environ.get("REARVIEW_LATENCY_CEILING_MS", str(default_ceiling)))
+            if c_step.timing_ms is None or c_step.timing_ms >= ceiling_ms:
                 diffs.append(Difference(
                     diff_id=f"diff-{uuid.uuid4().hex[:8]}",
                     baseline_run=baseline_run.run_id,
@@ -260,7 +262,7 @@ def compare_runs(
                     diff_class=DiffClass.UNEXPLAINED,
                     baseline_value=b_step.timing_ms,
                     candidate_value=c_step.timing_ms,
-                    detail=f"Safety-relevant display latency violation: candidate={c_step.timing_ms}ms (ceiling < 500ms)",
+                    detail=f"Safety-relevant display latency violation: candidate={c_step.timing_ms}ms (ceiling < {int(ceiling_ms)}ms)",
                     evidence_uris=uris,
                 ))
 

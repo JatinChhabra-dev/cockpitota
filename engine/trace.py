@@ -103,9 +103,15 @@ def capture_vhal_properties(serial: str) -> Dict[str, Any]:
     }
     reads: Dict[str, Any] = {}
     for name, (prop_id, area_id, dtype) in props.items():
-        rc, out = _adb_text(serial, ["shell", "cmd", "car_service", "get-property-value", str(prop_id), str(area_id)], timeout=4.0)
+        area_candidates = [area_id] + ([1] if (prop_id == 358614275 and area_id == 49) else [])
+        out = ""
+        rc = 1
+        for cand_area in area_candidates:
+            rc, out = _adb_text(serial, ["shell", "cmd", "car_service", "get-property-value", str(prop_id), str(cand_area)], timeout=4.0)
+            if rc == 0 and re.search(r"value[:=]\s*([0-9.\-]+|true|false)", out, re.IGNORECASE):
+                break
         if rc == 0:
-            m = re.search(r"value=([0-9.\-]+|true|false)", out, re.IGNORECASE)
+            m = re.search(r"value[:=]\s*([0-9.\-]+|true|false)", out, re.IGNORECASE)
             if m:
                 raw = m.group(1)
                 if dtype == "float":

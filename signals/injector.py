@@ -78,31 +78,50 @@ class VhalInjector:
         (so speed/SoC never snap back to 0). Falls back to `cmd car_service inject-vhal-event` if unavailable.
         """
         val_flag = "-f" if data_type == "float" else "-i"
-        vhal_args = [
-            "shell", "dumpsys",
-            "android.hardware.automotive.vehicle.IVehicle/default",
-            "--set", str(prop_id),
-        ]
-        if area_id != 0:
-            vhal_args.extend(["-a", str(area_id)])
-        vhal_args.extend([val_flag, str(value)])
+        # Try requested area_id first; for HVAC on Cuttlefish AAOS where ROW_1_LEFT is 1 (vs 49 on AVD),
+        # automatically fall back to area_id=1 so both local AVD and cloud Cuttlefish work seamlessly.
+        area_candidates = [area_id]
+        if prop_id == 358614275 and area_id == 49:
+            area_candidates.append(1)
 
-        try:
-            out = self._exec_adb(vhal_args)
-            if "Set property:" in out:
-                return out
-            # If AIDL VHAL service rejected or wasn't found, fall back below
-            if "Can't find service" not in out and "Failed" not in out and "Error" not in out and "invalid" not in out.lower():
-                return out
-        except Exception:
-            pass
+        for cand_area in area_candidates:
+            vhal_args = [
+                "shell", "dumpsys",
+                "android.hardware.automotive.vehicle.IVehicle/default",
+                "--set", str(prop_id),
+            ]
+            if cand_area != 0:
+                vhal_args.extend(["-a", str(cand_area)])
+            vhal_args.extend([val_flag, str(value)])
+
+            try:
+                out = self._exec_adb(vhal_args)
+                if "Set property:" in out:
+                    return out
+                if (
+                    "Can't find service" not in out
+                    and "Failed" not in out
+                    and "failed" not in out
+                    and "Error" not in out
+                    and "error:" not in out
+                    and "invalid" not in out.lower()
+                ):
+                    return out
+            except Exception:
+                pass
 
         # Fallback: cmd car_service inject-vhal-event
-        args = ["shell", "cmd", "car_service", "inject-vhal-event", str(prop_id)]
-        if area_id != 0:
-            args.extend(["-z", str(area_id)])
-        args.append(str(value))
-        return self._exec_adb(args)
+        last_err = None
+        for cand_area in area_candidates:
+            args = ["shell", "cmd", "car_service", "inject-vhal-event", str(prop_id)]
+            if cand_area != 0:
+                args.extend(["-z", str(cand_area)])
+            args.append(str(value))
+            try:
+                return self._exec_adb(args)
+            except Exception as exc:
+                last_err = exc
+        raise last_err  # type: ignore[misc]
 
     def inject_vss(self, vss_path: str, value: Any, area_id: Optional[int] = None) -> Dict[str, Any]:
         """Maps a COVESA VSS signal path to VHAL and injects it."""
