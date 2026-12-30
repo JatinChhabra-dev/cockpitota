@@ -221,10 +221,13 @@ def ensure_demo_apps(serial: str, build_tag: str = "v1.0") -> dict[str, str]:
     dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "apps", "dist"))
     status_info: dict[str, str] = {}
 
-    # Disable Cuttlefish's built-in sample rainbow EVS/RearView apps for all users (incl. AAOS User 10)
+    # Disable Cuttlefish's built-in native rainbow EVS daemon (evs_app) & sample camera apps
     _run_adb(["root"], serial=serial)
     time.sleep(0.5)
     _run_adb(["connect", serial])
+    for native_svc in ("evs_app", "evsmanagerd"):
+        _run_adb(["shell", "stop", native_svc], serial=serial)
+    _run_adb(["shell", "pkill", "-f", "evs_app"], serial=serial)
     for sample_pkg in (
         "com.google.android.car.samplerearviewservice",
         "com.google.android.car.evs",
